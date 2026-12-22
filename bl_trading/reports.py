@@ -1,8 +1,13 @@
 import numpy as np
 import pandas as pd
 import os
-from .config import TradingConfig
+from .config import SimulationMode, TradingConfig
 from .metrics import fmt_pct, fmt_curr, fmt_num
+
+def _step_unit(config: TradingConfig) -> str:
+    """What one return observation is: a day in concurrent mode, a trade in sequential mode."""
+    return 'day' if config.simulation_mode == SimulationMode.CONCURRENT else 'trade'
+
 
 def _ensure_dict(m):
     if not isinstance(m, dict):
@@ -124,13 +129,13 @@ def build_text_report(m, config: TradingConfig) -> str:
     lines.append(f" Max Open Positions:     {max_pos}")
     lines.append(f" Cash Reserve:           {cash_res:.1%}")
     
-    costs_enabled = getattr(config, 'enable_trading_costs', False)
+    costs_enabled = getattr(config, 'enable_costs', False)
     lines.append(f" Trading Costs Enabled:  {'Yes' if costs_enabled else 'No'}")
     if costs_enabled:
-        comm = getattr(config, 'commission_per_share', 0.0)
+        comm = config.commission_per_trade
         slip = getattr(config, 'slippage_bps', 0.0)
-        borrow = getattr(config, 'short_borrow_rate_annual', 0.0)
-        lines.append(f"   - Commission:         ${comm:.4f} per share")
+        borrow = config.short_borrow_annual_pct
+        lines.append(f"   - Commission:         ${comm:.2f} per trade")
         lines.append(f"   - Slippage:           {slip} bps")
         lines.append(f"   - Short Borrow Rate:  {borrow:.1%}")
 
@@ -138,9 +143,10 @@ def build_text_report(m, config: TradingConfig) -> str:
     lines.append("─" * 85)
     skipped = m.get('skipped_trades', 0)
     tot_comm = m.get('total_commissions', 0.0)
-    tot_slip = m.get('total_slippage', 0.0)
-    tot_borrow = m.get('total_borrow_costs', 0.0)
+    tot_slip = m.get('total_slippage_cost', 0.0)
+    tot_borrow = m.get('total_borrow_cost', 0.0)
     lines.append(f" Skipped Trades:         {skipped}")
+    lines.append(f" Estimated Exit Dates:   {m.get('estimated_exit_dates', 0)}  (closed trades logged without one)")
     lines.append(f" Total Commissions:      ${tot_comm:,.2f}")
     lines.append(f" Total Slippage:         ${tot_slip:,.2f}")
     lines.append(f" Total Borrow Costs:     ${tot_borrow:,.2f}")
@@ -224,10 +230,10 @@ def build_text_report(m, config: TradingConfig) -> str:
     lines.append(f"{'Maximum Drawdown (MDD)':<35} {fmt_pct(m['max_drawdown'], sign=True):<22} {fmt_pct(m['spy_mdd'], sign=True):<20} {'Peak-to-trough drop'}")
     lines.append(f"{'Average Drawdown Depth':<35} {fmt_pct(m['avg_drawdown'], sign=True):<22} {'-':<20} {'Mean underwater depth'}")
     
-    dur_str = f"{m['mdd_duration_steps']} trades"
+    dur_str = f"{m['mdd_duration_steps']} {_step_unit(config)}s"
     lines.append(f"{'Max Drawdown Duration':<35} {dur_str:<22} {'-':<20} {'Longest recovery span'}")
-    lines.append(f"{'Historical VaR (95% per trade)':<35} {fmt_pct(m['var_95'], sign=True):<22} {'-':<20} {'1-in-20 trade risk cutoff'}")
-    lines.append(f"{'Historical VaR (99% per trade)':<35} {fmt_pct(m['var_99'], sign=True):<22} {'-':<20} {'1-in-100 trade risk cutoff'}")
+    lines.append(f"{f'Historical VaR (95% per {_step_unit(config)})':<35} {fmt_pct(m['var_95'], sign=True):<22} {'-':<20} 1-in-20 {_step_unit(config)} risk cutoff")
+    lines.append(f"{f'Historical VaR (99% per {_step_unit(config)})':<35} {fmt_pct(m['var_99'], sign=True):<22} {'-':<20} 1-in-100 {_step_unit(config)} risk cutoff")
     lines.append(f"{'Conditional VaR / CVaR (95%)':<35} {fmt_pct(m['cvar_95'], sign=True):<22} {'-':<20} {'Avg loss beyond 95% VaR'}")
     lines.append(f"{'Return Distribution Skewness':<35} {fmt_num(m['trade_skew']):<22} {'-':<20} {'>0: Right tail (gains), <0: Left tail'}")
     lines.append(f"{'Return Distribution Excess Kurtosis':<35} {fmt_num(m['trade_kurtosis']):<22} {'-':<20} {'>0: Fat tails / outlier risk'}")
@@ -280,8 +286,8 @@ def build_text_report(m, config: TradingConfig) -> str:
     psr_sig = "✅ High Confidence (>95%)" if (not np.isnan(m['psr']) and m['psr'] >= 0.95) else "⚠️ Low Confidence (<95%)"
     lines.append(f"{'Probabilistic Sharpe Ratio (PSR)':<35} {psr_str:<22} {'Target SR > 0':<20} {psr_sig}")
     
-    min_trl_str = f"{int(np.ceil(m['min_trl']))} trades" if (not np.isnan(m['min_trl']) and m['min_trl'] < 100000) else "N/A"
-    lines.append(f"{'Min Track Record Length (MinTRL)':<35} {min_trl_str:<22} {'95% Conf. Level':<20} {'Required trades to prove skill'}")
+    min_trl_str = f"{int(np.ceil(m['min_trl']))} {_step_unit(config)}s" if (not np.isnan(m['min_trl']) and m['min_trl'] < 100000) else "N/A"
+    lines.append(f"{'Min Track Record Length (MinTRL)':<35} {min_trl_str:<22} {'95% Conf. Level':<20} Required {_step_unit(config)}s to prove skill")
 
     lines.append("\n📐 7. POSITION SIZING & KELLY CRITERION")
     lines.append("─" * 85)
@@ -344,7 +350,7 @@ def build_markdown_report(m, sim_df, config: TradingConfig) -> str:
     sim_mode = getattr(config, 'simulation_mode', 'N/A')
     max_pos = getattr(config, 'max_open_positions', 'N/A')
     cash_res = getattr(config, 'cash_reserve_pct', 0.0)
-    costs_enabled = getattr(config, 'enable_trading_costs', False)
+    costs_enabled = getattr(config, 'enable_costs', False)
     
     md.append("## 📝 Simulation Assumptions")
     md.append(f"- **Mode**: `{sim_mode}`")
@@ -353,21 +359,22 @@ def build_markdown_report(m, sim_df, config: TradingConfig) -> str:
     md.append(f"- **Cash Reserve**: `{cash_res:.1%}`")
     md.append(f"- **Trading Costs**: `{'Enabled' if costs_enabled else 'Disabled'}`")
     if costs_enabled:
-        comm = getattr(config, 'commission_per_share', 0.0)
+        comm = config.commission_per_trade
         slip = getattr(config, 'slippage_bps', 0.0)
-        borrow = getattr(config, 'short_borrow_rate_annual', 0.0)
-        md.append(f"  - Commission: `${comm:.4f}/share`")
+        borrow = config.short_borrow_annual_pct
+        md.append(f"  - Commission: `${comm:.2f}/trade`")
         md.append(f"  - Slippage: `{slip} bps`")
         md.append(f"  - Short Borrow Rate: `{borrow:.1%}`")
     md.append("")
     
     skipped = m.get('skipped_trades', 0)
     tot_comm = m.get('total_commissions', 0.0)
-    tot_slip = m.get('total_slippage', 0.0)
-    tot_borrow = m.get('total_borrow_costs', 0.0)
+    tot_slip = m.get('total_slippage_cost', 0.0)
+    tot_borrow = m.get('total_borrow_cost', 0.0)
     
     md.append("## 💸 Trading Costs & Execution Summary")
     md.append(f"- **Skipped Trades**: `{skipped}`")
+    md.append(f"- **Estimated Exit Dates**: `{m.get('estimated_exit_dates', 0)}` (closed trades logged without one)")
     md.append(f"- **Total Commissions**: `${tot_comm:,.2f}`")
     md.append(f"- **Total Slippage**: `${tot_slip:,.2f}`")
     md.append(f"- **Total Borrow Costs**: `${tot_borrow:,.2f}`")
@@ -421,8 +428,8 @@ def build_markdown_report(m, sim_df, config: TradingConfig) -> str:
     md.append(f"| **Downside Deviation (σ_down)** | `{fmt_pct(m['downside_deviation'])}` | - | Volatility of negative returns only |")
     md.append(f"| **Max Drawdown (MDD)** | `{fmt_pct(m['max_drawdown'], sign=True)}` | `{fmt_pct(m['spy_mdd'], sign=True)}` | Peak-to-trough worst drop |")
     md.append(f"| **Average Drawdown** | `{fmt_pct(m['avg_drawdown'], sign=True)}` | - | Mean depth during underwater periods |")
-    md.append(f"| **Max Drawdown Duration** | `{m['mdd_duration_steps']} trades` | - | Longest recovery period |")
-    md.append(f"| **Historical VaR (95% / 99%)** | `{fmt_pct(m['var_95'], sign=True)}` / `{fmt_pct(m['var_99'], sign=True)}` | - | 1-in-20 / 1-in-100 trade risk threshold |")
+    md.append(f"| **Max Drawdown Duration** | `{m['mdd_duration_steps']} {_step_unit(config)}s` | - | Longest recovery period |")
+    md.append(f"| **Historical VaR (95% / 99%)** | `{fmt_pct(m['var_95'], sign=True)}` / `{fmt_pct(m['var_99'], sign=True)}` | - | 1-in-20 / 1-in-100 {_step_unit(config)} risk threshold |")
     md.append(f"| **Conditional VaR (CVaR 95%)** | `{fmt_pct(m['cvar_95'], sign=True)}` | - | Expected loss beyond 95% VaR |")
     md.append(f"| **Return Skewness / Kurtosis** | `{fmt_num(m['trade_skew'])}` / `{fmt_num(m['trade_kurtosis'])}` | - | Right-tail upside vs heavy tail risk |")
     md.append("")
@@ -462,7 +469,7 @@ def build_markdown_report(m, sim_df, config: TradingConfig) -> str:
     t_sig = "✅ **Significant (Edge > 0)**" if (not np.isnan(m['p_val_1tail']) and m['p_val_1tail'] < 0.05 and m['t_stat_pnl'] > 0) else "❌ Not Significant"
     binom_sig = "✅ **Significant (> 50%)**" if (not np.isnan(m['binom_pvalue']) and m['binom_pvalue'] < 0.05) else "❌ Not Significant vs Coin Flip"
     psr_sig = "✅ **High Confidence (> 95%)**" if (not np.isnan(m['psr']) and m['psr'] >= 0.95) else "⚠️ Low Confidence (< 95%)"
-    min_trl_str = f"`{int(np.ceil(m['min_trl']))} trades`" if (not np.isnan(m['min_trl']) and m['min_trl'] < 100000) else "`N/A`"
+    min_trl_str = f"`{int(np.ceil(m['min_trl']))} {_step_unit(config)}s`" if (not np.isnan(m['min_trl']) and m['min_trl'] < 100000) else "`N/A`"
 
     md.append("| Statistical Test | Result / Statistic | P-Value | Verdict (α = 0.05) |")
     md.append("| :--- | :--- | :--- | :--- |")
@@ -470,7 +477,7 @@ def build_markdown_report(m, sim_df, config: TradingConfig) -> str:
     md.append(f"| **95% Confidence Interval for Mean** | `[{fmt_pct(m['ci_low'], sign=True)}, {fmt_pct(m['ci_high'], sign=True)}]` | - | Bounds for true average trade return |")
     md.append(f"| **Binomial Win Rate Test (H0: W ≤ 50%)** | `Wins: {m['num_wins']}/{m['total_trades']}` | `p = {fmt_num(m['binom_pvalue'], 4)}` | {binom_sig} |")
     md.append(f"| **Probabilistic Sharpe Ratio (PSR)** | `{fmt_pct(m['psr'], 1)}` | `Target SR > 0` | {psr_sig} |")
-    md.append(f"| **Min Track Record Length (MinTRL)** | {min_trl_str} | `95% Conf.` | Required trade sample to prove skill |")
+    md.append(f"| **Min Track Record Length (MinTRL)** | {min_trl_str} | `95% Conf.` | Required sample to prove skill |")
     md.append("")
 
     # Section 7: Position Sizing & Kelly Criterion
@@ -553,21 +560,25 @@ def build_html_report(m, sim_df, equity_curve, spy_equity_curve, config: Trading
     psr_badge = "🟢 High Confidence (≥ 95%)" if (not np.isnan(m['psr']) and m['psr'] >= 0.95) else "🟡 Moderate (80-95%)" if (not np.isnan(m['psr']) and m['psr'] >= 0.80) else "🔴 Low Confidence (< 80%)"
     kelly_badge = "🔴 Over-Betting Danger" if (not np.isnan(m['kelly_fraction']) and config.position_size_pct > m['kelly_fraction']) else ("🟡 Aggressive (Half - Full Kelly)" if (not np.isnan(m['half_kelly']) and config.position_size_pct > m['half_kelly']) else "🟢 Safe / Conservative (≤ Half-Kelly)")
 
+    trl_badge = ('<span class="badge-pill badge-green">🟢 Track Record Sufficient</span>'
+                 if m['return_observations'] >= m['min_trl']
+                 else '<span class="badge-pill badge-red">🔴 Insufficient Track Record</span>')
+
     sim_mode = getattr(config, 'simulation_mode', 'N/A')
     max_pos = getattr(config, 'max_open_positions', 'N/A')
     cash_res = getattr(config, 'cash_reserve_pct', 0.0)
-    costs_enabled = getattr(config, 'enable_trading_costs', False)
+    costs_enabled = getattr(config, 'enable_costs', False)
     costs_details = ""
     if costs_enabled:
-        comm = getattr(config, 'commission_per_share', 0.0)
+        comm = config.commission_per_trade
         slip = getattr(config, 'slippage_bps', 0.0)
-        borrow = getattr(config, 'short_borrow_rate_annual', 0.0)
-        costs_details = f"<br><strong>Commission:</strong> ${comm:.4f}/share &bull; <strong>Slippage:</strong> {slip} bps &bull; <strong>Borrow Rate:</strong> {borrow:.1%}"
+        borrow = config.short_borrow_annual_pct
+        costs_details = f"<br><strong>Commission:</strong> ${comm:.2f}/trade &bull; <strong>Slippage:</strong> {slip} bps &bull; <strong>Borrow Rate:</strong> {borrow:.1%}"
     
     skipped = m.get('skipped_trades', 0)
     tot_comm = m.get('total_commissions', 0.0)
-    tot_slip = m.get('total_slippage', 0.0)
-    tot_borrow = m.get('total_borrow_costs', 0.0)
+    tot_slip = m.get('total_slippage_cost', 0.0)
+    tot_borrow = m.get('total_borrow_cost', 0.0)
 
     html = f"""<!DOCTYPE html>
 <html lang="en">
@@ -914,6 +925,7 @@ def build_html_report(m, sim_df, equity_curve, spy_equity_curve, config: Trading
                 {costs_details}
                 <br>
                 <strong>Skipped Trades:</strong> {skipped} &bull;
+                <strong>Estimated Exit Dates:</strong> {m.get('estimated_exit_dates', 0)} &bull;
                 <strong>Commissions:</strong> ${tot_comm:,.2f} &bull;
                 <strong>Slippage:</strong> ${tot_slip:,.2f} &bull;
                 <strong>Borrow Costs:</strong> ${tot_borrow:,.2f}
@@ -965,7 +977,7 @@ def build_html_report(m, sim_df, equity_curve, spy_equity_curve, config: Trading
                 </div>
                 {dd_svg_html}
                 <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.5rem; text-align: center;">
-                    Avg Drawdown Depth: <strong>{fmt_pct(m['avg_drawdown'], sign=True)}</strong> &bull; Max Recovery Span: <strong>{m['mdd_duration_steps']} trades</strong>
+                    Avg Drawdown Depth: <strong>{fmt_pct(m['avg_drawdown'], sign=True)}</strong> &bull; Max Recovery Span: <strong>{m['mdd_duration_steps']} {_step_unit(config)}s</strong>
                 </div>
             </div>
         </div>
@@ -1217,7 +1229,7 @@ def build_html_report(m, sim_df, equity_curve, spy_equity_curve, config: Trading
                     <td>-</td>
                     <td><span class="badge-pill badge-amber">1-in-20 Risk</span></td>
                     <td>
-                        <div class="kpi-meaning">In 95% of trades, losses will not exceed this threshold on a per-step basis.</div>
+                        <div class="kpi-meaning">In 95% of {_step_unit(config)}s, losses will not exceed this threshold on a per-step basis.</div>
                         <div class="kpi-desirable">🎯 Desirable: Controlled loss ceiling (< -3.0% per portfolio step).</div>
                     </td>
                 </tr>
@@ -1467,9 +1479,9 @@ def build_html_report(m, sim_df, equity_curve, spy_equity_curve, config: Trading
                         <span class="kpi-name">Min Track Record Length (MinTRL)</span>
                         <span class="kpi-formula">Trades needed for 95% confidence</span>
                     </td>
-                    <td><strong>{int(np.ceil(m['min_trl'])) if not np.isnan(m['min_trl']) and m['min_trl'] < 100000 else 'N/A'} trades</strong></td>
-                    <td>Current: {m['total_trades']} trades</td>
-                    <td><span class="badge-pill badge-green">🟢 Track Record Sufficient</span></td>
+                    <td><strong>{int(np.ceil(m['min_trl'])) if not np.isnan(m['min_trl']) and m['min_trl'] < 100000 else 'N/A'} {_step_unit(config)}s</strong></td>
+                    <td>Current: {m['return_observations']} {_step_unit(config)}s</td>
+                    <td>{trl_badge}</td>
                     <td>
                         <div class="kpi-meaning">The minimum number of trades required to statistically prove the observed Sharpe Ratio at 95% confidence.</div>
                         <div class="kpi-desirable">🎯 Desirable: Current trade sample > MinTRL.</div>

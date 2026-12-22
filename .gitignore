@@ -27,3 +27,5 @@ Thumbs.db
 # Data / logs
 trade_log.txt
 tmp/
+.pytest_cache/
+

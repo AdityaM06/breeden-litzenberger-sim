@@ -21,6 +21,46 @@ class SimulationResult:
     config: TradingConfig
     skipped_trades: list           # Trades skipped due to capital/slot constraints (concurrent mode only)
     mode: str                      # 'concurrent' or 'sequential'
+    total_commissions: float = 0.0
+    total_slippage_cost: float = 0.0
+    total_borrow_cost: float = 0.0
+    estimated_exit_dates: int = 0  # Closed trades whose exit date was missing from the log
+
+
+def _today() -> pd.Timestamp:
+    return pd.Timestamp.today().normalize()
+
+
+def _estimate_exit_dates(df: pd.DataFrame, prices: pd.DataFrame) -> tuple[pd.DataFrame, int]:
+    """
+    Fill in exit dates for closed trades logged without one.
+
+    The bot only closes trades when it runs, and never holds a ticker twice, so the exit
+    was on a run after entry and no later than that ticker's next entry. Among those runs,
+    pick the one whose market price is closest to the logged exit price, or the first
+    without price data. Known run dates are those on which any trade was opened or closed.
+    """
+    df = df.copy()
+    missing = df.index[(df['Status'] == 'CLOSED') & df['Exit_Date'].isna()]
+    runs = pd.DatetimeIndex(pd.concat([df['Date'], df['Exit_Date']]).dropna().unique()).sort_values()
+
+    for i in missing:
+        entry, ticker = df.at[i, 'Date'], df.at[i, 'Ticker']
+        candidates = runs[runs > entry]
+        reopened = df.loc[(df['Ticker'] == ticker) & (df['Date'] > entry), 'Date']
+        if not reopened.empty:
+            candidates = candidates[candidates <= reopened.min()]
+        if candidates.empty:
+            df.at[i, 'Exit_Date'] = entry + pd.offsets.BDay(1)
+            continue
+        best = candidates[0]
+        if ticker in prices.columns and prices[ticker].notna().any():
+            closes = prices[ticker].dropna().reindex(candidates, method='ffill')
+            gaps = (closes - df.at[i, 'Exit_Price']).abs()
+            if gaps.notna().any():
+                best = gaps.idxmin()
+        df.at[i, 'Exit_Date'] = best
+    return df, len(missing)
 
 
 def run_simulation(df: pd.DataFrame, config: TradingConfig, spy_hist: pd.DataFrame) -> SimulationResult:
@@ -43,7 +83,7 @@ def _simulate_sequential(df: pd.DataFrame, config: TradingConfig, spy_hist: pd.D
     - Mark-to-market for open positions
     - Tracking step returns and matched benchmark returns
     """
-    today = pd.Timestamp.today().normalize()
+    today = _today()
     
     # Identify open tickers and batch fetch current quotes
     open_mask = df['Status'] != 'CLOSED'
@@ -231,20 +271,20 @@ def _simulate_concurrent(df: pd.DataFrame, config: TradingConfig, spy_hist: pd.D
     """
     # 1. Determine simulation date range
     start_date = df['Date'].min()
-    today = pd.Timestamp.today().normalize()
+    today = _today()
     
     if pd.isna(start_date):
         raise ValueError("No valid entry dates found in trade log.")
 
     # 2. Fetch historical close prices for ALL tickers + benchmark in one batch call
     tickers = df['Ticker'].dropna().unique().tolist()
-    hist_prices = pd.DataFrame()
+    hist_prices = pd.DataFrame(index=pd.DatetimeIndex([]))
     if tickers:
         try:
             hist_res = fetch_historical_prices(tickers, start_date=start_date, end_date=today)
             if isinstance(hist_res, dict):
                 hist_prices = pd.DataFrame(hist_res)
-            elif isinstance(hist_res, pd.DataFrame):
+            elif isinstance(hist_res, pd.DataFrame) and not hist_res.empty:
                 hist_prices = hist_res
         except Exception as e:
             print(f"Warning: Could not fetch historical prices: {e}")
@@ -259,17 +299,22 @@ def _simulate_concurrent(df: pd.DataFrame, config: TradingConfig, spy_hist: pd.D
         except Exception:
             pass
             
-    # Merge live prices into hist_prices
-    if not hist_prices.empty:
-        if today not in hist_prices.index:
-            hist_prices.loc[today] = pd.Series(live_prices)
-        else:
-            for tk, px in live_prices.items():
-                hist_prices.at[today, tk] = px
-    
-    # Forward fill to handle missing market data
-    if not hist_prices.empty:
-        hist_prices = hist_prices.ffill()
+    # Every weekday is simulated. Trades dated on a weekend move to the next one, or to the
+    # last simulated day if that is still in the future.
+    last_day = pd.offsets.BDay().rollback(today)
+    first_day = min(pd.offsets.BDay().rollforward(start_date), last_day)
+    b_days = pd.bdate_range(start=first_day, end=last_day)
+
+    def trading_day(date):
+        return min(max(pd.offsets.BDay().rollforward(date), first_day), last_day)
+
+    # Weekdays without a bar (market holidays) carry the previous close forward
+    hist_prices = hist_prices.reindex(hist_prices.index.union(b_days)).astype(float)
+    for tk, px in live_prices.items():
+        hist_prices.loc[last_day, tk] = px
+    hist_prices = hist_prices.ffill()
+
+    df, estimated_exits = _estimate_exit_dates(df, hist_prices)
 
     # 4. Initialize state
     cash = config.starting_capital
@@ -288,90 +333,81 @@ def _simulate_concurrent(df: pd.DataFrame, config: TradingConfig, spy_hist: pd.D
     # 5. Build an event schedule
     events_by_date = {}
     for i, row in df.iterrows():
-        entry_date = row['Date']
-        is_closed = (row['Status'] == 'CLOSED')
-        
-        exit_date = row.get('Exit_Date', pd.NaT)
-        if pd.isna(exit_date) or not is_closed:
-            exit_date = today
-
         row_dict = row.to_dict()
         row_dict['_index'] = i
-        
-        if entry_date not in events_by_date:
-            events_by_date[entry_date] = {'entries': [], 'exits': []}
-        events_by_date[entry_date]['entries'].append(row_dict)
-        
-        if exit_date not in events_by_date:
-            events_by_date[exit_date] = {'entries': [], 'exits': []}
-        events_by_date[exit_date]['exits'].append(row_dict)
-        
-    b_days = pd.bdate_range(start=start_date, end=today)
-    
+        day = trading_day(row['Date'])
+        events_by_date.setdefault(day, {'entries': [], 'exits': []})['entries'].append(row_dict)
+
+        # Open trades have no exit; they are marked to market after the loop
+        if row['Status'] == 'CLOSED':
+            day = trading_day(row['Exit_Date'])
+            events_by_date.setdefault(day, {'entries': [], 'exits': []})['exits'].append(row_dict)
+
+    total_commissions = total_slippage = total_borrow = 0.0
+
+    def close_position(exit_event, date):
+        nonlocal cash, total_slippage
+        pos_id = exit_event['_index']
+        if pos_id not in open_positions:
+            return
+        pos = open_positions.pop(pos_id)
+        trade_type, entry_price, bet_amount = pos['Type'], pos['Entry_Price'], pos['Bet_Amount']
+
+        # Prefer the logged exit price; fall back to the logged PnL
+        logged_price, logged_pnl = exit_event.get('Exit_Price'), exit_event.get('PnL')
+        if pd.notna(logged_price) and float(logged_price) > 0:
+            exit_price = float(logged_price)
+        elif pd.notna(logged_pnl):
+            exit_price = entry_price * (1 + logged_pnl if trade_type == 'LONG' else 1 - logged_pnl)
+        else:
+            exit_price = entry_price
+        direction = 1 if trade_type == 'LONG' else -1
+        trade_pnl_pct = direction * (exit_price - entry_price) / entry_price
+
+        exit_slip = bet_amount * slippage_pct if enable_costs else 0.0
+        total_slippage += exit_slip
+        pos['Costs'] += exit_slip
+        gross_profit = bet_amount * trade_pnl_pct
+        # Entry and borrow costs already left cash when they were incurred
+        cash += bet_amount + gross_profit - exit_slip
+
+        trade_results.append({
+            'Index': pos_id + 1,
+            'Date': pos['Entry_Date'],
+            'Exit_Date': date,
+            'Ticker': pos['Ticker'],
+            'Type': trade_type,
+            'Status': 'CLOSED',
+            'Entry_Price': entry_price,
+            'Exit_Price': exit_price,
+            'PnL_Pct': trade_pnl_pct,
+            'Profit_Dollars': gross_profit - pos['Costs'],
+            'Costs': pos['Costs'],
+            'Holding_Days': max((date - pos['Entry_Date']).days, 1),
+            'Balance_After': total_equity,
+            'Step_Return': trade_pnl_pct,
+            'SPY_Window_Return': np.nan
+        })
+
+    total_equity = cash
+    previous_date = first_day
     for current_date in b_days:
         events = events_by_date.get(current_date, {'entries': [], 'exits': []})
-        
-        # a. Process EXITS scheduled for this day
+
+        # a. Borrow fees on shorts held since the last session, weekends included
+        if enable_costs:
+            days_elapsed = (current_date - previous_date).days
+            for pos in open_positions.values():
+                if pos['Type'] == 'SHORT':
+                    fee = pos['Bet_Amount'] * borrow_daily_pct * days_elapsed
+                    cash -= fee
+                    pos['Costs'] += fee
+                    total_borrow += fee
+        previous_date = current_date
+
+        # b. Exits first, so their capital is available to today's entries
         for exit_event in events['exits']:
-            pos_id = exit_event['_index']
-            if pos_id in open_positions:
-                pos = open_positions.pop(pos_id)
-                ticker = pos['Ticker']
-                trade_type = pos['Type'].upper()
-                entry_price = pos['Entry_Price']
-                bet_amount = pos['Bet_Amount']
-                is_closed = (exit_event['Status'] == 'CLOSED')
-                
-                # Determine exit price
-                if is_closed:
-                    if pd.notna(exit_event.get('PnL')) and exit_event['PnL'] != 0.0:
-                        trade_pnl_pct = float(exit_event['PnL'])
-                        if pd.notna(exit_event.get('Exit_Price')) and float(exit_event['Exit_Price']) > 0:
-                            exit_price = float(exit_event['Exit_Price'])
-                        else:
-                            exit_price = entry_price * (1 + trade_pnl_pct if trade_type == 'LONG' else 1 - trade_pnl_pct)
-                    elif pd.notna(exit_event.get('Exit_Price')) and float(exit_event['Exit_Price']) > 0:
-                        exit_price = float(exit_event['Exit_Price'])
-                    else:
-                        exit_price = entry_price
-                else:
-                    exit_price = hist_prices.get(ticker, pd.Series()).get(current_date, entry_price)
-                
-                if pd.isna(exit_price):
-                    exit_price = entry_price
-                    
-                if trade_type == 'LONG':
-                    trade_pnl_pct = (exit_price - entry_price) / entry_price if entry_price > 0 else 0.0
-                else:
-                    trade_pnl_pct = (entry_price - exit_price) / entry_price if entry_price > 0 else 0.0
-                    
-                gross_profit = bet_amount * trade_pnl_pct
-                h_days = max((current_date - pos['Entry_Date']).days, 1)
-                
-                # Costs
-                exit_slip = bet_amount * slippage_pct if enable_costs else 0.0
-                pos['Entry_Cost'] += exit_slip
-                
-                net_profit = gross_profit - pos['Entry_Cost']
-                cash += (bet_amount + net_profit)
-                
-                trade_results.append({
-                    'Index': pos_id + 1,
-                    'Date': pos['Entry_Date'],
-                    'Exit_Date': current_date,
-                    'Ticker': ticker,
-                    'Type': trade_type,
-                    'Status': 'CLOSED' if is_closed else 'OPEN',
-                    'Entry_Price': entry_price,
-                    'Exit_Price': exit_price,
-                    'PnL_Pct': trade_pnl_pct,
-                    'Profit_Dollars': net_profit,
-                    'Costs': pos['Entry_Cost'],
-                    'Holding_Days': h_days,
-                    'Balance_After': total_equity if 'total_equity' in locals() else cash,
-                    'Step_Return': trade_pnl_pct,
-                    'SPY_Window_Return': np.nan
-                })
+            close_position(exit_event, current_date)
 
         # Pre-calculate portfolio value to determine available capital for entries
         current_portfolio_value = 0.0
@@ -386,7 +422,7 @@ def _simulate_concurrent(df: pd.DataFrame, config: TradingConfig, spy_hist: pd.D
             
         total_equity = cash + current_portfolio_value
         
-        # b. Process ENTRIES scheduled for this day
+        # c. Process ENTRIES scheduled for this day
         for entry_event in events['entries']:
             if len(open_positions) >= max_open:
                 skipped_trades.append({**entry_event, 'Skip_Reason': 'Max positions reached'})
@@ -418,16 +454,14 @@ def _simulate_concurrent(df: pd.DataFrame, config: TradingConfig, spy_hist: pd.D
                 'Entry_Date': current_date,
                 'Entry_Price': float(entry_event['Entry_Price']),
                 'Bet_Amount': position_capital,
-                'Entry_Cost': entry_cost
+                'Costs': entry_cost
             }
+            total_commissions += comm
+            total_slippage += entry_slip
             
-        # c. Daily deduction for short borrowing costs
-        if enable_costs and borrow_daily_pct > 0:
-            for pos_id, pos in open_positions.items():
-                if pos['Type'] == 'SHORT':
-                    daily_borrow = pos['Bet_Amount'] * borrow_daily_pct
-                    cash -= daily_borrow
-                    pos['Entry_Cost'] += daily_borrow
+        # Trades opened and closed on the same day
+        for exit_event in events['exits']:
+            close_position(exit_event, current_date)
 
         # d. Calculate EOD total equity
         current_portfolio_value = 0.0
@@ -466,7 +500,7 @@ def _simulate_concurrent(df: pd.DataFrame, config: TradingConfig, spy_hist: pd.D
         entry_price = pos['Entry_Price']
         bet_amount = pos['Bet_Amount']
         
-        current_price = hist_prices.get(ticker, pd.Series()).get(today, entry_price)
+        current_price = hist_prices.get(ticker, pd.Series()).get(last_day, entry_price)
         if pd.isna(current_price): current_price = entry_price
         
         if trade_type == 'LONG':
@@ -475,13 +509,13 @@ def _simulate_concurrent(df: pd.DataFrame, config: TradingConfig, spy_hist: pd.D
             trade_pnl_pct = (entry_price - current_price) / entry_price if entry_price > 0 else 0.0
             
         gross_profit = bet_amount * trade_pnl_pct
-        h_days = max((today - pos['Entry_Date']).days, 1)
-        net_profit = gross_profit - pos['Entry_Cost']
+        h_days = max((last_day - pos['Entry_Date']).days, 1)
+        net_profit = gross_profit - pos['Costs']
         
         trade_results.append({
             'Index': pos_id + 1,
             'Date': pos['Entry_Date'],
-            'Exit_Date': today,
+            'Exit_Date': last_day,
             'Ticker': ticker,
             'Type': trade_type,
             'Status': 'OPEN',
@@ -489,9 +523,9 @@ def _simulate_concurrent(df: pd.DataFrame, config: TradingConfig, spy_hist: pd.D
             'Exit_Price': current_price,
             'PnL_Pct': trade_pnl_pct,
             'Profit_Dollars': net_profit,
-            'Costs': pos['Entry_Cost'],
+            'Costs': pos['Costs'],
             'Holding_Days': h_days,
-            'Balance_After': total_equity if 'total_equity' in locals() else cash,
+            'Balance_After': total_equity,
             'Step_Return': trade_pnl_pct,
             'SPY_Window_Return': np.nan
         })
@@ -502,6 +536,7 @@ def _simulate_concurrent(df: pd.DataFrame, config: TradingConfig, spy_hist: pd.D
     print(f"Total Trades Evaluated: {len(df)}")
     print(f"Executed: {len(trade_results)}")
     print(f"Skipped: {len(skipped_trades)}")
+    print(f"Exit dates estimated (missing from log): {estimated_exits}")
     print("-" * 80)
     
     sim_df = pd.DataFrame(trade_results)
@@ -539,5 +574,9 @@ def _simulate_concurrent(df: pd.DataFrame, config: TradingConfig, spy_hist: pd.D
         spy_total_return=spy_total_return,
         config=config,
         skipped_trades=skipped_trades,
-        mode='concurrent'
+        mode='concurrent',
+        total_commissions=total_commissions,
+        total_slippage_cost=total_slippage,
+        total_borrow_cost=total_borrow,
+        estimated_exit_dates=estimated_exits
     )

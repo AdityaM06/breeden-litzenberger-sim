@@ -47,7 +47,7 @@ def load_trade_data(config: TradingConfig) -> tuple[pd.DataFrame, str]:
 
     # Add PnL validation
     if 'Exit_Price' in df.columns:
-        closed_trades = df[(df['Status'] == 'Closed') & df['Entry_Price'].notna() & df['Exit_Price'].notna() & df['PnL'].notna()]
+        closed_trades = df[(df['Status'] == 'CLOSED') & df['Entry_Price'].notna() & df['Exit_Price'].notna() & df['PnL'].notna()]
         for idx, row in closed_trades.iterrows():
             if row['Type'].upper() == 'LONG':
                 calc_pnl = (row['Exit_Price'] - row['Entry_Price']) / row['Entry_Price']
@@ -122,12 +122,15 @@ def fetch_current_prices(tickers: list[str]) -> dict[str, float]:
     return latest_prices
 
 def fetch_historical_prices(tickers: list[str], start_date: str, end_date: str) -> pd.DataFrame:
-    """Batch fetch historical close prices for concurrent simulation mode."""
+    """Batch fetch historical close prices for concurrent simulation mode.
+
+    Not dividend-adjusted, so they are comparable to the prices the bot logged.
+    """
     if not tickers:
         return pd.DataFrame()
     unique_tickers = list(set(tickers))
     try:
-        data = yf.download(unique_tickers, start=start_date, end=end_date, auto_adjust=True, progress=False)
+        data = yf.download(unique_tickers, start=start_date, end=end_date, auto_adjust=False, progress=False)
         if len(unique_tickers) == 1:
             df = data[['Close']].copy()
             df.columns = unique_tickers
@@ -142,7 +145,7 @@ def fetch_historical_prices(tickers: list[str], start_date: str, end_date: str) 
         df_list = []
         for ticker in unique_tickers:
             try:
-                t = yf.download([ticker], start=start_date, end=end_date, auto_adjust=True, progress=False)
+                t = yf.download([ticker], start=start_date, end=end_date, auto_adjust=False, progress=False)
                 if not t.empty:
                     t_close = t[['Close']].copy()
                     t_close.columns = [ticker]
