@@ -59,6 +59,7 @@ class PerformanceMetrics:
     closed_trades: int = 0
     open_trades: int = 0
     skipped_trades: int = 0
+    estimated_exit_dates: int = 0
     num_wins: int = 0
     num_losses: int = 0
     num_breakeven: int = 0
@@ -141,6 +142,7 @@ class PerformanceMetrics:
     binom_pvalue: float = np.nan
     psr: float = np.nan
     min_trl: float = np.nan
+    return_observations: int = 0
 
     # Kelly
     kelly_fraction: float = np.nan
@@ -352,6 +354,8 @@ def calculate_metrics(sim_result: SimulationResult, config: TradingConfig) -> Pe
     # Extract benchmark SPY data for volatility/drawdown calculations
     if isinstance(benchmark_curve_df, pd.DataFrame) and 'Benchmark_Equity' in benchmark_curve_df.columns:
         spy_bench_series = benchmark_curve_df['Benchmark_Equity']
+        if 'Date' in benchmark_curve_df.columns:  # Dated so it can be aligned with the bot's returns
+            spy_bench_series = pd.Series(spy_bench_series.values, index=pd.to_datetime(benchmark_curve_df['Date']))
     else:
         spy_bench_series = pd.Series(dtype=float)
 
@@ -613,17 +617,22 @@ def calculate_metrics(sim_result: SimulationResult, config: TradingConfig) -> Pe
         binom_res = stats.binomtest(num_wins, n_sample, p=0.5, alternative='greater')
         binom_pvalue = float(binom_res.pvalue)
 
+        # Sharpe inference uses the moments and length of the return series the Sharpe is
+        # measured on (daily in concurrent mode, per trade in sequential mode)
         sr_benchmark = 0.0
-        if not np.isnan(sharpe_ratio) and n_sample >= 4 and not np.isnan(trade_skew) and not np.isnan(trade_kurtosis):
+        n_steps = len(step_returns)
+        if not np.isnan(sharpe_ratio) and n_steps >= 4:
+            step_skew = float(stats.skew(step_returns))
+            step_kurtosis = float(stats.kurtosis(step_returns))
             sr_step = float((step_returns.mean() - rf_per_step) / step_returns.std(ddof=1)) if step_returns.std(ddof=1) > 0 else 0.0
-            denom_variance = 1.0 - (trade_skew * sr_step) + (((trade_kurtosis + 3) - 1.0) / 4.0) * (sr_step ** 2)
+            denom_variance = 1.0 - (step_skew * sr_step) + (((step_kurtosis + 3) - 1.0) / 4.0) * (sr_step ** 2)
             if denom_variance > 0:
-                psr_std = np.sqrt(denom_variance / (n_sample - 1))
+                psr_std = np.sqrt(denom_variance / (n_steps - 1))
                 psr_z = (sr_step - sr_benchmark) / psr_std
                 psr = float(stats.norm.cdf(psr_z))
                 
                 if sr_step > 0:
-                    min_trl = float(1 + (1.0 - trade_skew * sr_step + ((trade_kurtosis + 2) / 4.0) * (sr_step ** 2)) * ((1.645 / sr_step) ** 2))
+                    min_trl = float(1 + (1.0 - step_skew * sr_step + ((step_kurtosis + 2) / 4.0) * (sr_step ** 2)) * ((1.645 / sr_step) ** 2))
                 else:
                     min_trl = np.inf
             else:
@@ -649,6 +658,7 @@ def calculate_metrics(sim_result: SimulationResult, config: TradingConfig) -> Pe
     metrics.binom_pvalue = binom_pvalue
     metrics.psr = psr
     metrics.min_trl = min_trl
+    metrics.return_observations = len(step_returns)
 
     # 7. KELLY
     if not np.isnan(payoff_ratio) and payoff_ratio > 0:
@@ -662,7 +672,8 @@ def calculate_metrics(sim_result: SimulationResult, config: TradingConfig) -> Pe
     metrics.half_kelly = half_kelly
 
     # 8. COSTS & CONFIG
-    metrics.skipped_trades = getattr(sim_result, 'skipped_trades', 0)
+    metrics.skipped_trades = len(sim_result.skipped_trades)
+    metrics.estimated_exit_dates = sim_result.estimated_exit_dates
     metrics.total_commissions = getattr(sim_result, 'total_commissions', 0.0)
     metrics.total_slippage_cost = getattr(sim_result, 'total_slippage_cost', 0.0)
     metrics.total_borrow_cost = getattr(sim_result, 'total_borrow_cost', 0.0)

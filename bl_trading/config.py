@@ -21,9 +21,9 @@ class TradingConfig:
     risk_free_rate_annual: float = 0.045
 
     # === Position Sizing ===
-    position_size_pct: float = 0.02         # 5% of available equity per trade
+    position_size_pct: float = 0.02         # Fraction of total equity per trade
     max_open_positions: int = 100           # Cap on simultaneous positions
-    cash_reserve_pct: float = 0.05          # Keep 10% cash buffer
+    cash_reserve_pct: float = 0.05          # Fraction of equity kept in cash
 
     # === Entry/Exit Thresholds (used by dynamic_trader_v2) ===
     min_confidence: float = 0.15            # Minimum RND confidence to enter
