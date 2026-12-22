@@ -3,8 +3,9 @@ name: Run Breeden-Litzenberger Strategy & Update Report
 # 1. Triggers
 on:
   schedule:
-    # Runs every day at 00:00 UTC
-    - cron: '0 0 * * *'
+    # Weekdays at 19:37 UTC (3:37pm New York in summer, 2:37pm in winter). Must be during
+    # market hours: option bids and asks are often zero once the market closes.
+    - cron: '37 19 * * 1-5'
   # Allows manual runs via the "Actions" tab in GitHub UI
   workflow_dispatch:
 
@@ -12,6 +13,10 @@ on:
 permissions:
   contents: write
   actions: read
+
+# Two runs at once would overwrite each other's trade log
+concurrency:
+  group: trading-pipeline
 
 jobs:
   run-trading-pipeline:
@@ -33,13 +38,18 @@ jobs:
       - name: Install Dependencies
         run: |
           python -m pip install --upgrade pip
-          if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
+          pip install -r requirements-dev.txt
 
-      # Step 4: Run strategy logic & generate multi-format reports
-      - name: Run Trading Pipeline & Generate Reports
-        run: |
-          python dynamic_trader_v2.py
-          python status.py
+      # Step 4: Never trade on code that fails its tests
+      - name: Run Tests
+        run: pytest -q
+
+      - name: Run Trading Bot
+        id: bot
+        run: python dynamic_trader_v2.py
+
+      - name: Generate Reports
+        run: python status.py
 
       # Step 5: Render In-Browser GitHub Actions Step Summary
       - name: Render In-Browser Summary
@@ -73,7 +83,9 @@ jobs:
           if-no-files-found: warn
 
       # Step 7: Commit updated CSV state & all reports back to repository
+      # Runs even if a later step failed, so trades the bot made are never lost
       - name: Commit and Push State & Reports
+        if: ${{ !cancelled() && steps.bot.outcome != 'skipped' }}
         uses: stefanzweifel/git-auto-commit-action@v5
         with:
           commit_message: "chrono: update trade state & strategy reports [skip ci]"

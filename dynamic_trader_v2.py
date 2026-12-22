@@ -72,19 +72,20 @@ class DynamicTrader:
             print(f"Initialized new trade log: {self.filename}")
 
     def place_trade(self, ticker, signal_threshold=0.02, min_confidence=0.15, allow_short=True):
+        """Open a trade if there is a signal. Returns whether market data was usable (None if not needed)."""
         try:
             df = pd.read_csv(self.filename)
             if not df.empty:
                 existing_trade = df[(df['Ticker'] == ticker) & (df['Status'] == 'OPEN')]
                 if not existing_trade.empty:
                     print(f"  --- Skipping {ticker}: Position already OPEN")
-                    return
+                    return None
         except (FileNotFoundError, pd.errors.EmptyDataError):
             pass
 
         current, consensus, confidence = analyze_sentiment(ticker, expiration_index=2)
         if current is None:
-            return
+            return False
 
         diff_pct = (consensus - current) / current
         trade_type = "NEUTRAL"
@@ -95,15 +96,16 @@ class DynamicTrader:
 
         if trade_type == "SHORT" and not allow_short:
             print(f"  --- SHORT signal on {ticker} ignored (allow_short=False)")
-            return
+            return True
 
         if trade_type != "NEUTRAL":
             print(f"Ticker: {ticker:<6} | Gap: {diff_pct:>6.2%} | Conf: {confidence:.2%}")
             if confidence < min_confidence:
                 print(f"  --- REJECTED: Low Confidence ({confidence:.2%} < {min_confidence:.2%})")
-                return
+                return True
             self._log_trade(ticker, trade_type, current, consensus, confidence)
             print(f"  >>> TRADE OPENED: {trade_type} {ticker} (High Conviction)")
+        return True
 
     def _log_trade(self, ticker, trade_type, entry, target, confidence):
         new_row = pd.DataFrame([{
@@ -171,6 +173,14 @@ class DynamicTrader:
             df.to_csv(self.filename, index=False)
 
 
+def scan(bot, watchlist):
+    """Look for trades across the watchlist, failing if no market data arrived at all."""
+    results = [bot.place_trade(ticker) for ticker in watchlist]
+    print(f"\nUsable option data: {results.count(True)} of {len(results) - results.count(None)} tickers checked")
+    if False in results and True not in results:
+        raise SystemExit("No usable market data for any ticker (download blocked, or market closed?)")
+
+
 if __name__ == '__main__':
     bot = DynamicTrader()
     print("\n--- Updating Open Positions ---")
@@ -190,6 +200,5 @@ if __name__ == '__main__':
         'AC.TO', 'CIEN', 'AA', 'BE'
     ]
     print(f"Scanning {len(watchlist)} tickers for high-probability setups...")
-    for stock in watchlist:
-        bot.place_trade(stock)
+    scan(bot, watchlist)
     print("\nScan Complete.")

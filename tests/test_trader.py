@@ -72,3 +72,17 @@ def test_one_sided_quotes_are_ignored(monkeypatch):
     _, strikes, _, _ = trader.fetch_live_option_chain("X")
     assert not set(strikes) & {99., 100., 101.}
     assert len(strikes) > 5
+
+
+def test_scan_fails_loudly_when_no_market_data_arrives(bot, monkeypatch):
+    """Unattended runs must not look successful when every download failed."""
+    signal(monkeypatch, None, None, None)
+    with pytest.raises(SystemExit, match="No usable market data"):
+        trader.scan(bot, ["X", "Y"])
+
+
+def test_scan_accepts_partial_market_data(bot, monkeypatch):
+    monkeypatch.setattr(trader, "analyze_sentiment",
+                        lambda t, **k: (100., 110., .4) if t == "Y" else (None, None, None))
+    trader.scan(bot, ["X", "Y"])
+    assert pd.read_csv(bot.filename).Ticker.tolist() == ["Y"]
