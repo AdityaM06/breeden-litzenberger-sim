@@ -191,7 +191,7 @@ if __name__ == '__main__':
         'AAPL', 'MSFT', 'GOOG', 'AMZN', 'NVDA', 'META', 'TSLA', 'NFLX', 'ORCL', 'ADBE', 'CRM', 'IBM',
         'AMD', 'AVGO', 'INTC', 'QCOM', 'MU', 'TSM', 'ARM', 'TXN', 'AMAT',
         'SPY', 'QQQ', 'IWM', 'DIA', 'TLT', 'HYG', 'GLD', 'SLV', 'GDX', 'XLE', 'XLF', 'XLK', 'XBI', 'ARKK', 'SMH',
-        'JPM', 'BAC', 'C', 'WFC', 'GS', 'MS', 'V', 'MA', 'PYPL', 'SQ', 'COIN',
+        'JPM', 'BAC', 'C', 'WFC', 'GS', 'MS', 'V', 'MA', 'PYPL', 'XYZ', 'COIN',
         'WMT', 'TGT', 'COST', 'HD', 'LOW', 'NKE', 'SBUX', 'MCD', 'CMG', 'KO', 'PEP', 'PG', 'DIS', 'ROKU',
         'XOM', 'CVX', 'OXY', 'SLB', 'GE', 'CAT', 'BA', 'LMT', 'RTX', 'F', 'GM', 'UPS',
         'LLY', 'UNH', 'JNJ', 'PFE', 'MRK', 'ABBV',
