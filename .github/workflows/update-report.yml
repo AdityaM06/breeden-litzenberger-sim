@@ -3,9 +3,10 @@ name: Run Breeden-Litzenberger Strategy & Update Report
 # 1. Triggers
 on:
   schedule:
-    # Weekdays at 19:37 UTC (3:37pm New York in summer, 2:37pm in winter). Must be during
-    # market hours: option bids and asks are often zero once the market closes.
-    - cron: '37 19 * * 1-5'
+    # Weekdays at 16:07 UTC (noon in New York in summer, 11am in winter). Must finish during
+    # market hours: option bids and asks are often zero once the market closes. GitHub can
+    # start scheduled runs hours late, so this leaves plenty of room before the close.
+    - cron: '7 16 * * 1-5'
   # Allows manual runs via the "Actions" tab in GitHub UI
   workflow_dispatch:
 
