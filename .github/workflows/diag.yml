@@ -1,0 +1,36 @@
+name: Temporary diagnostic
+on:
+  push:
+    branches: [claude/zealous-clarke-pqviuj]
+permissions:
+  contents: read
+jobs:
+  chain:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: pip install -q -r requirements.txt
+      - run: |
+          python - <<'P'
+          import yfinance as yf, datetime, traceback
+          from bl_trading.rnd import compute_rnd
+          for t in ['AAPL','SPY','NVDA','KO','SNOW','GME','XLE','COIN']:
+              try:
+                  s=yf.Ticker(t); px=s.history(period='1d')['Close'].iloc[-1]; e=s.options[2]; c=s.option_chain(e).calls
+                  y=max((datetime.date.fromisoformat(e)-datetime.date.today()).days,1)/365
+                  print(t,round(px,2),e,'n',len(c),'bid>0',int((c.bid>0).sum()),'ask>0',int((c.ask>0).sum()),'last>0',int((c.lastPrice>0).sum()))
+                  d=c[(c.volume>0)&(c.lastPrice>.01)]
+                  _,_,m,q=compute_rnd(d.strike.values,d.lastPrice.values,px,y,.045)
+                  print('   from last trades: peak',m,'gap',None if m is None else round(m/px-1,4),'conf',q)
+              except Exception: traceback.print_exc()
+          P
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: pip install -q -r requirements.txt
+      - run: python status.py > out.log 2>&1; cat out.log
