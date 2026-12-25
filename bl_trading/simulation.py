@@ -428,25 +428,20 @@ def _simulate_concurrent(df: pd.DataFrame, config: TradingConfig, spy_hist: pd.D
                 skipped_trades.append({**entry_event, 'Skip_Reason': 'Max positions reached'})
                 continue
                 
-            locked_capital = sum(p['Bet_Amount'] for p in open_positions.values())
-            available_capital = total_equity * (1 - cash_reserve) - locked_capital
-            
-            position_capital = min(total_equity * config.position_size_pct, available_capital)
-            
+            # The reserve is a share of current equity, so it must come out of actual cash
+            slippage = slippage_pct if enable_costs else 0.0
+            comm = 2 * comm_per_trade if enable_costs else 0.0
+            spendable = cash - total_equity * cash_reserve
+            position_capital = min(total_equity * config.position_size_pct,
+                                   (spendable - comm) / (1 + slippage))
+
             if position_capital <= 0:
                 skipped_trades.append({**entry_event, 'Skip_Reason': 'Insufficient capital'})
                 continue
-                
-            entry_slip = position_capital * slippage_pct if enable_costs else 0.0
-            comm = 2 * comm_per_trade if enable_costs else 0.0
+
+            entry_slip = position_capital * slippage
             entry_cost = entry_slip + comm
-            
-            if cash < (position_capital + entry_cost):
-                position_capital = cash - entry_cost
-                if position_capital <= 0:
-                    skipped_trades.append({**entry_event, 'Skip_Reason': 'Insufficient cash for entry'})
-                    continue
-            
+
             cash -= (position_capital + entry_cost)
             open_positions[entry_event['_index']] = {
                 'Ticker': entry_event['Ticker'],

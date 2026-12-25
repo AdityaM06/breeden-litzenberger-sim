@@ -359,6 +359,13 @@ def calculate_metrics(sim_result: SimulationResult, config: TradingConfig) -> Pe
     else:
         spy_bench_series = pd.Series(dtype=float)
 
+    # Start from the initial capital, so that a first-day gain or loss counts
+    if isinstance(eq_series.index, pd.DatetimeIndex) and not eq_series.empty:
+        before = eq_series.index[0] - pd.offsets.BDay(1)
+    else:
+        before = -1
+    eq_series = pd.concat([pd.Series([config.starting_capital], index=[before], dtype=float), eq_series])
+
     peak_series = eq_series.cummax()
     drawdown_series = (eq_series - peak_series) / peak_series
     max_drawdown = float(drawdown_series.min()) if not drawdown_series.empty else 0.0
@@ -457,7 +464,7 @@ def calculate_metrics(sim_result: SimulationResult, config: TradingConfig) -> Pe
     metrics.cvar_99 = cvar_99
     metrics.trade_skew = trade_skew
     metrics.trade_kurtosis = trade_kurtosis
-    metrics.drawdown_series = drawdown_series.tolist()
+    metrics.drawdown_series = drawdown_series.iloc[1:].tolist()  # One per equity curve point
 
     # 4. RISK-ADJUSTED RATIOS
     sharpe_ratio = ((bot_cagr - config.risk_free_rate_annual) / ann_volatility) if ann_volatility > 0 else np.nan

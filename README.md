@@ -8,6 +8,8 @@ The bot scans a watchlist of stocks, fetches their options chains, and extracts 
 
 Differentiating raw quotes twice amplifies noise, so quotes are first converted to implied volatilities, smoothed with a vega-weighted quadratic, and repriced on a fine grid (`bl_trading/rnd.py`). The tests check the result against Black-Scholes, where the true density is known.
 
+Confidence is the probability of finishing within 3% of the peak. Probability beyond the quoted strikes is left out rather than redistributed, so a narrow chain gives a low confidence, not a high one. Chains whose fit implies negative probabilities, or whose peak lies outside the quoted strikes, are skipped.
+
 When the peak-probability (consensus) price is sufficiently far from the current price and the confidence around that peak is high enough, the bot enters a trade.
 
 ## Project Structure
