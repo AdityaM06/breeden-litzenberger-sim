@@ -51,7 +51,8 @@ def test_costs_reach_the_metrics(result):
 def test_probabilistic_sharpe_uses_the_daily_return_sample(result):
     config = TradingConfig()
     m = calculate_metrics(result, config)
-    r = result.equity_curve.Equity.pct_change().dropna()
+    equity = [config.starting_capital, *result.equity_curve.Equity]
+    r = pd.Series(equity).pct_change().dropna()
     sr = (r.mean() - config.risk_free_rate_daily) / r.std(ddof=1)
     var = 1 - stats.skew(r) * sr + (stats.kurtosis(r) + 2) / 4 * sr ** 2
     assert m.psr == pytest.approx(stats.norm.cdf(sr * np.sqrt((len(r) - 1) / var)))
@@ -119,3 +120,13 @@ def test_track_record_badge_reflects_the_data(result):
         html = build_html_report({**m, "min_trl": needed}, result.trades, [1, 2], [1, 2], TradingConfig())
         assert badge in html
         assert ("Track Record Sufficient" in html) == (badge == "Track Record Sufficient")
+
+
+def test_first_day_loss_counts_as_drawdown(simulate):
+    r = simulate(trades(trade("2026-03-05", "2026-03-05", exit_price=50.)), enable_costs=False)
+    m = calculate_metrics(r, TradingConfig(enable_costs=False))
+    assert r.equity_curve.Equity.tolist() == [9_900, 9_900]
+    assert m.max_drawdown == pytest.approx(-.01)
+    assert m.peak_equity == 10_000
+    assert m.ann_volatility > 0
+    assert len(m.drawdown_series) == len(r.equity_curve)  # plotted against the equity curve

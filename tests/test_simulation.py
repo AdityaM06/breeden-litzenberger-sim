@@ -108,3 +108,25 @@ def test_missing_exit_dates_do_not_lock_up_capital(simulate):
     r = simulate(trades(*first, *second), **FREE)
     executed_later = r.trades.Ticker.str.startswith("B").sum()
     assert executed_later == 40
+
+
+# --- cash reserve ---
+
+def test_entry_costs_do_not_eat_into_the_cash_reserve(simulate):
+    r = simulate(trades(*(trade("2026-02-02", ticker=f"T{i}", status="OPEN") for i in range(60))))
+    e = r.equity_curve
+    assert (e.Cash / e.Equity).min() >= .05 - 1e-9
+    assert r.skipped_trades
+
+
+def test_unrealized_gains_do_not_release_the_cash_reserve(simulate):
+    days = pd.bdate_range("2026-02-02", TODAY)
+    prices = pd.DataFrame({f"T{i}": 150. for i in range(60)}, index=days)
+    prices.iloc[0] = 100.
+    prices.loc[:, [f"T{i}" for i in range(40, 60)]] = 100.
+    first = [trade("2026-02-02", ticker=f"T{i}", status="OPEN") for i in range(40)]
+    later = [trade("2026-02-10", ticker=f"T{i}", status="OPEN") for i in range(40, 60)]
+    r = simulate(trades(*first, *later), prices=prices)
+    e = r.equity_curve
+    assert (e.Cash / e.Equity).min() >= .05 - 1e-9
+    assert len(r.trades) > 40  # cash above the reserve is still usable

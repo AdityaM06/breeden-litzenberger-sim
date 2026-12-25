@@ -37,11 +37,40 @@ def test_confidence_matches_true_probability(spot, vol, step, days):
     assert confidence == pytest.approx(lognormal_prob(mode * .97, mode * 1.03, spot, vol, t), abs=.02)
 
 
-def test_density_is_nonnegative_and_integrates_to_one():
-    k = np.arange(75., 126.)
-    grid, pdf, _, _ = compute_rnd(k, bs_call(100, k, .3, .05, R), 100, .05, R)
+@pytest.mark.parametrize("width", [5, 10, 25])
+def test_density_integrates_to_the_probability_the_strikes_cover(width):
+    """Probability outside the quoted strikes is unobserved, not redistributed inside them."""
+    t, k = 30 / 365, np.arange(100. - width, 101. + width)
+    grid, pdf, _, _ = compute_rnd(k, bs_call(100, k, .3, t, R), 100, t, R)
     assert pdf.min() >= 0
-    assert np.sum((pdf[1:] + pdf[:-1]) / 2 * np.diff(grid)) == pytest.approx(1)
+    area = np.sum((pdf[1:] + pdf[:-1]) / 2 * np.diff(grid))
+    assert area == pytest.approx(lognormal_prob(k[0], k[-1], 100, .3, t), abs=.01)
+
+
+@pytest.mark.parametrize("width", [2, 3, 5, 10, 25])
+def test_narrow_chain_never_overstates_confidence(width):
+    t, k = 30 / 365, np.linspace(100 - width, 100 + width, 2 * width + 5)
+    _, _, mode, confidence = compute_rnd(k, bs_call(100, k, .3, t, R), 100, t, R)
+    truth = lognormal_prob(mode * .97, mode * 1.03, 100, .3, t)
+    assert confidence <= truth + .005
+    if width >= 5:  # the whole 3% window is quoted
+        assert confidence == pytest.approx(truth, abs=.005)
+
+
+def test_peak_outside_the_quoted_strikes_is_rejected():
+    """With strikes 98-102 and a true peak near 96, the highest visible point is just an edge."""
+    t, k = 30 / 365, np.linspace(98, 102, 9)
+    assert lognormal_mode(100, .6, t) < 97
+    assert compute_rnd(k, bs_call(100, k, .6, t, R), 100, t, R) == (None,) * 4
+
+
+def test_fit_implying_negative_probability_is_rejected():
+    """An implied-vol smile this concave prices some butterflies below zero, which is arbitrage."""
+    t, k = 30 / 365, np.arange(80., 121.)
+    vols = np.maximum(.60 - 15 * np.log(k / 100) ** 2, .02)
+    prices = bs_call(100, k, vols, t, R)
+    assert np.diff(prices, 2).min() < -.001
+    assert compute_rnd(k, prices, 100, t, R) == (None,) * 4
 
 
 def test_recovers_mode_under_volatility_skew():

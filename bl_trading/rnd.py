@@ -10,6 +10,7 @@ from scipy.stats import norm
 
 MIN_QUOTES = 5
 MIN_VOL, MAX_VOL = 0.01, 5.0
+MAX_NEGATIVE_MASS = 0.01
 
 
 def _d1(spot, strike, vol, t, r):
@@ -47,8 +48,10 @@ def compute_rnd(strikes, prices, spot, t, r):
 
     Returns (grid, pdf, consensus_price, confidence): consensus_price is the density's
     peak and confidence the probability of finishing within 3% of it. The grid spans only
-    the quoted strikes, so nothing is extrapolated. Returns four Nones when the chain has
-    too few usable quotes. Feed it historical chain snapshots to backtest the signal.
+    the quoted strikes, so nothing is extrapolated: the pdf integrates to the probability
+    those strikes cover, and confidence is a lower bound when they stop short of the 3%.
+    Returns four Nones when the chain has too few usable quotes, the fit implies materially
+    negative probabilities, or no peak lies inside the quoted strikes. Feed it historical chain snapshots to backtest the signal.
     """
     nothing = (None, None, None, None)
     strikes, prices = np.asarray(strikes, float), np.asarray(prices, float)
@@ -69,14 +72,22 @@ def compute_rnd(strikes, prices, spot, t, r):
     smooth_vols = np.maximum(np.polyval(smile, np.log(grid / spot)), MIN_VOL)
     calls = bs_call(spot, grid, smooth_vols, t, r)
     step = grid[1] - grid[0]
-    pdf = np.maximum(np.diff(calls, 2) / step ** 2, 0)
+    raw = np.exp(r * t) * np.diff(calls, 2) / step ** 2
     grid = grid[1:-1]
 
-    area = _integrate(pdf, grid)
-    if not area > 0:
+    # A negative density means the fitted prices allow arbitrage, so the fit can't be trusted.
+    # Clip only what is negligible.
+    pdf = np.maximum(raw, 0)
+    if _integrate(pdf - raw, grid) > MAX_NEGATIVE_MASS:
         return nothing
-    pdf = pdf / area
 
-    consensus = float(grid[np.argmax(pdf)])
+    # A maximum at either edge is just where the quotes stop, not a peak.
+    peak = int(np.argmax(pdf))
+    if peak in (0, len(pdf) - 1):
+        return nothing
+
+    # Deliberately not rescaled to 1: whatever is missing is probability beyond the quoted
+    # strikes, and rescaling would credit it to the strikes we happen to see.
+    consensus = float(grid[peak])
     near = np.abs(grid - consensus) <= consensus * 0.03
     return grid, pdf, consensus, _integrate(pdf[near], grid[near])

@@ -95,19 +95,13 @@ def fetch_current_prices(tickers: list[str]) -> dict[str, float]:
     try:
         data = yf.download(unique_tickers, period="5d", progress=False, group_by='ticker', threads=False)
         for ticker in unique_tickers:
-            try:
-                if len(unique_tickers) == 1:
-                    close_series = data['Close'].dropna()
-                else:
-                    if ticker in data.columns.levels[0]:
-                        close_series = data[ticker]['Close'].dropna()
-                    else:
-                        close_series = pd.Series()
-
-                if not close_series.empty:
-                    latest_prices[ticker] = float(close_series.iloc[-1])
-            except Exception:
-                pass
+            # Older yfinance versions return flat columns for a single ticker
+            quotes = data
+            if isinstance(data.columns, pd.MultiIndex):
+                quotes = data[ticker] if ticker in data.columns.get_level_values(0) else pd.DataFrame()
+            closes = quotes['Close'].dropna() if 'Close' in quotes else pd.Series(dtype=float)
+            if not closes.empty:
+                latest_prices[ticker] = float(closes.iloc[-1])
     except Exception as e:
         print(f"⚠️  Batch download failed ({e}), falling back to single ticker queries...")
         for ticker in unique_tickers:
@@ -119,6 +113,9 @@ def fetch_current_prices(tickers: list[str]) -> dict[str, float]:
             except Exception:
                 pass
 
+    missing = sorted(set(unique_tickers) - set(latest_prices))
+    if missing:
+        print(f"⚠️  No current price for {', '.join(missing)}; using the last known price")
     return latest_prices
 
 def fetch_historical_prices(tickers: list[str], start_date: str, end_date: str) -> pd.DataFrame:
