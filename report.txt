@@ -1,7 +1,7 @@
 ═════════════════════════════════════════════════════════════════════════════════════
  🚀 QUANTITATIVE PERFORMANCE & STATISTICAL AUDIT REPORT
 ═════════════════════════════════════════════════════════════════════════════════════
- Strategy Period: 2025-12-25  to  2026-12-24 (364 calendar days / 1.00 years)
+ Strategy Period: 2025-12-25  to  2026-12-25 (365 calendar days / 1.00 years)
  Initial Capital: $10,000.00  |  Position Sizing: 2% per trade  |  Rf Rate: 4.50%
 ═════════════════════════════════════════════════════════════════════════════════════
 
@@ -18,38 +18,38 @@
 
 📉 TRADING COSTS SUMMARY
 ─────────────────────────────────────────────────────────────────────────────────────
- Skipped Trades:         26
+ Skipped Trades:         31
  Estimated Exit Dates:   95  (closed trades logged without one)
  Total Commissions:      $0.00
- Total Slippage:         $29.23
- Total Borrow Costs:     $77.45
+ Total Slippage:         $29.11
+ Total Borrow Costs:     $72.98
 
 📊 1. CAPITAL & RETURN PERFORMANCE
 ─────────────────────────────────────────────────────────────────────────────────────
 Metric                              YOUR BOT               S&P 500 (SPY)        SPREAD / ACTIVE
 ─────────────────────────────────────────────────────────────────────────────────────
-Ending Equity                       $10,284.54             $10,841.04           $-556.51       
-Net Dollar Profit                   $+284.54               $+841.04             $-556.51       
-Cumulative Total Return             +2.85%                 +8.41%               -5.57%         
-CAGR (Annualized Return)            +2.86%                 +8.44%               -5.59%         
-Peak Equity (High Water Mark)       $10,837.76             -                    -
+Ending Equity                       $10,360.65             $10,841.04           $-480.39       
+Net Dollar Profit                   $+360.65               $+841.04             $-480.39       
+Cumulative Total Return             +3.61%                 +8.41%               -4.80%         
+CAGR (Annualized Return)            +3.61%                 +8.42%               -4.81%         
+Peak Equity (High Water Mark)       $10,733.68             -                    -
 
 🎯 2. TRADE EXECUTION & WIN/LOSS PROFILE
 ─────────────────────────────────────────────────────────────────────────────────────
- Total Trades Evaluated: 155    (Closed: 140 | Open Mark-to-Market: 15)
- Long Trades:            94     (Win Rate: 47.87%)
- Short Trades:           61     (Win Rate: 36.07%)
+ Total Trades Evaluated: 158    (Closed: 139 | Open Mark-to-Market: 19)
+ Long Trades:            98     (Win Rate: 44.90%)
+ Short Trades:           60     (Win Rate: 38.33%)
 ─────────────────────────────────────────────────────────────────────────────────────
 Metric                              Value                Metric                    Value
 ─────────────────────────────────────────────────────────────────────────────────────
-Winning Trades                      67 (43.23%)          Losing Trades             81 (52.26%)
-Average Trade Return                +1.08%               Median Trade Return       -0.76%
-Average Win Return                  +14.06%              Average Loss Return       -9.58%
-Average Win ($)                     $27.41               Average Loss ($)          $19.15
-Payoff Ratio (Avg Win / Loss)       1.47x                Profit Factor             1.18
-Mathematical Expectancy (%)         +1.08%               Expectancy ($ / Trade)    $+1.84
-Max Consecutive Wins                6                    Max Consecutive Losses    7
-Average Holding Time                111.1 days           Trade Frequency           13.0/mo (155.5/yr)
+Winning Trades                      67 (42.41%)          Losing Trades             77 (48.73%)
+Average Trade Return                +1.85%               Median Trade Return       +0.00%
+Average Win Return                  +15.01%              Average Loss Return       -9.26%
+Average Win ($)                     $26.69               Average Loss ($)          $18.52
+Payoff Ratio (Avg Win / Loss)       1.62x                Profit Factor             1.25
+Mathematical Expectancy (%)         +1.85%               Expectancy ($ / Trade)    $+2.29
+Max Consecutive Wins                8                    Max Consecutive Losses    8
+Average Holding Time                108.6 days           Trade Frequency           13.2/mo (158.1/yr)
 Best Trade                          AMD (+136.43%) on 2026-01-08
 Worst Trade                         SNOW (-53.17%) on 2026-01-05
 
@@ -57,63 +57,64 @@ Worst Trade                         SNOW (-53.17%) on 2026-01-05
 ─────────────────────────────────────────────────────────────────────────────────────
 Metric                              YOUR BOT               S&P 500 (SPY)        STATUS / REMARK
 ─────────────────────────────────────────────────────────────────────────────────────
-Annualized Volatility (σ)           8.00%                  15.58%               Strategy risk
-Downside Deviation (σ_down)         5.79%                  -                    Downside volatility only
-Maximum Drawdown (MDD)              -7.50%                 -11.62%              Peak-to-trough drop
-Average Drawdown Depth              -1.70%                 -                    Mean underwater depth
-Max Drawdown Duration               126 days               -                    Longest recovery span
-Historical VaR (95% per day)        -0.82%                 -                    1-in-20 day risk cutoff
-Historical VaR (99% per day)        -1.20%                 -                    1-in-100 day risk cutoff
-Conditional VaR / CVaR (95%)        -1.13%                 -                    Avg loss beyond 95% VaR
-Return Distribution Skewness        2.85                   -                    >0: Right tail (gains), <0: Left tail
-Return Distribution Excess Kurtosis 19.21                  -                    >0: Fat tails / outlier risk
+Annualized Volatility (σ)           7.48%                  15.55%               Strategy risk
+Downside Deviation (σ_down)         5.35%                  -                    Downside volatility only
+Maximum Drawdown (MDD)              -5.78%                 -11.62%              Peak-to-trough drop
+Average Drawdown Depth              -1.50%                 -                    Mean underwater depth
+Max Drawdown Duration               78 days                -                    Longest recovery span
+Historical VaR (95% per day)        -0.72%                 -                    1-in-20 day risk cutoff
+Historical VaR (99% per day)        -1.11%                 -                    1-in-100 day risk cutoff
+Conditional VaR / CVaR (95%)        -1.01%                 -                    Avg loss beyond 95% VaR
+Return Distribution Skewness        2.83                   -                    >0: Right tail (gains), <0: Left tail
+Return Distribution Excess Kurtosis 17.96                  -                    >0: Fat tails / outlier risk
 
 ⚖️ 4. RISK-ADJUSTED RETURN RATIOS
 ─────────────────────────────────────────────────────────────────────────────────────
 Ratio                               YOUR BOT               S&P 500 (SPY)        BENCHMARK THRESHOLD
 ─────────────────────────────────────────────────────────────────────────────────────
-Sharpe Ratio (Annualized)           -0.21                  0.25                 > 1.0 Good, > 2.0 Excellent
-Sortino Ratio (Downside)            -0.28                  -                    > 1.5 Good, > 3.0 Excellent
-Calmar Ratio (CAGR / |MDD|)         0.38                   -                    > 1.0 Acceptable, > 3.0 Great
-Sterling Ratio (CAGR / Avg DD)      1.68                   -                    Return per average drawdown
-Omega Ratio (Threshold Rf)          0.97                   -                    > 1.0 means positive edge
-Gain-to-Pain Ratio (Schwager)       0.07                   -                    > 1.0 Good, > 2.0 Excellent
-Information Ratio (vs SPY)          -0.46                  -                    > 0.5 Good, > 1.0 Elite
-Treynor Ratio (CAGR / Beta)         -0.05                  -                    Excess return per unit of beta
+Sharpe Ratio (Annualized)           -0.12                  0.25                 > 1.0 Good, > 2.0 Excellent
+Sortino Ratio (Downside)            -0.17                  -                    > 1.5 Good, > 3.0 Excellent
+Calmar Ratio (CAGR / |MDD|)         0.62                   -                    > 1.0 Acceptable, > 3.0 Great
+Sterling Ratio (CAGR / Avg DD)      2.41                   -                    Return per average drawdown
+Omega Ratio (Threshold Rf)          0.98                   -                    > 1.0 means positive edge
+Gain-to-Pain Ratio (Schwager)       0.09                   -                    > 1.0 Good, > 2.0 Excellent
+Information Ratio (vs SPY)          -0.38                  -                    > 0.5 Good, > 1.0 Elite
+Treynor Ratio (CAGR / Beta)         -0.03                  -                    Excess return per unit of beta
 
 📈 5. BENCHMARK (SPY) FACTOR REGRESSION & ATTRIBUTION
 ─────────────────────────────────────────────────────────────────────────────────────
 CAPM / Factor Metric                Estimate               Std Error / P-Val    INTERPRETATION
 ─────────────────────────────────────────────────────────────────────────────────────
-Beta (β to SPY)                     0.33                   SE=0.02 (p=0.000)    Market sensitivity (1.0 = SPY)
-Correlation with SPY (r)            0.65                   -                    Linear correlation with market
-R-Squared (R²)                      42.36%                 -                    % Variance explained by SPY
-Annualized Jensen Alpha (α)         -2.83%                 t=-0.48 (p=0.633)    True risk-adjusted active alpha
-Annualized Tracking Error           12.02%                 -                    Volatility of active return
-Up-Market Capture Ratio             32.48%                 -                    % of SPY gains captured
-Down-Market Capture Ratio           32.26%                 -                    % of SPY losses captured
+Beta (β to SPY)                     0.29                   SE=0.02 (p=0.000)    Market sensitivity (1.0 = SPY)
+Correlation with SPY (r)            0.60                   -                    Linear correlation with market
+R-Squared (R²)                      36.29%                 -                    % Variance explained by SPY
+Annualized Jensen Alpha (α)         -1.97%                 t=-0.34 (p=0.736)    True risk-adjusted active alpha
+Annualized Tracking Error           12.55%                 -                    Volatility of active return
+Up-Market Capture Ratio             27.97%                 -                    % of SPY gains captured
+Down-Market Capture Ratio           26.42%                 -                    % of SPY losses captured
 
 🔬 6. STATISTICAL SIGNIFICANCE & HYPOTHESIS TESTING
 ─────────────────────────────────────────────────────────────────────────────────────
 Statistical Test                    Result / Statistic     P-Value              SIGNIFICANCE (α = 0.05)
 ─────────────────────────────────────────────────────────────────────────────────────
-Trade Return T-Test (H0: μ ≤ 0)     t = +0.738             p = 0.2307 (1-tail)  ❌ Not Significant
-95% CI for Mean Trade Return        [-1.80%, +3.95%]       -                    True mean return bounds
-Binomial Win Rate Test (H0: W ≤ 50%) Wins: 67/155           p = 0.9616           ❌ Not Significant vs Coin Flip
-Probabilistic Sharpe Ratio (PSR)    43.4%                  Target SR > 0        ⚠️ Low Confidence (<95%)
+Trade Return T-Test (H0: μ ≤ 0)     t = +1.269             p = 0.1032 (1-tail)  ❌ Not Significant
+95% CI for Mean Trade Return        [-1.03%, +4.74%]       -                    True mean return bounds
+Binomial Win Rate Test (H0: W ≤ 50%) Wins: 67/158           p = 0.9768           ❌ Not Significant vs Coin Flip
+Probabilistic Sharpe Ratio (PSR)    46.1%                  Target SR > 0        ⚠️ Low Confidence (<95%)
 Min Track Record Length (MinTRL)    N/A                    95% Conf. Level      Required days to prove skill
 
 📐 7. POSITION SIZING & KELLY CRITERION
 ─────────────────────────────────────────────────────────────────────────────────────
- Optimal Full Kelly Fraction (K*):   +4.57%  (Aggressive growth, high volatility)
- Recommended Half-Kelly Sizing:     +2.29%  (Institutional risk standard)
+ Optimal Full Kelly Fraction (K*):   +6.89%  (Aggressive growth, high volatility)
+ Recommended Half-Kelly Sizing:     +3.45%  (Institutional risk standard)
  Current Bot Setting:                2.0% of bankroll per trade
  ✅ SAFE: Current sizing (2.0%) is conservative and within Half-Kelly limits.
 
 ═════════════════════════════════════════════════════════════════════════════════════
  🏆 EXECUTIVE STRATEGY VERDICT
 ═════════════════════════════════════════════════════════════════════════════════════
- ❌ UNDERPERFORMANCE: Your bot lagged S&P 500 (SPY) by $556.51 (-5.57% active return).
- 🔻 Negative Alpha (-2.83%): Once market risk (beta) is stripped out, the strategy has not added value.
- ⏳ Insufficient Statistical Proof: With t=+0.74 (p=0.2307), observed returns cannot yet rule out random luck.
+ ❌ UNDERPERFORMANCE: Your bot lagged S&P 500 (SPY) by $480.39 (-4.80% active return).
+ 🛡️  Market Neutral / Low Beta (β = 0.29): Strategy shows uncorrelated return profile.
+ 🔻 Negative Alpha (-1.97%): Once market risk (beta) is stripped out, the strategy has not added value.
+ ⏳ Insufficient Statistical Proof: With t=+1.27 (p=0.1032), observed returns cannot yet rule out random luck.
 ═════════════════════════════════════════════════════════════════════════════════════
